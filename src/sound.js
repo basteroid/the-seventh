@@ -1,5 +1,6 @@
 import {byId} from './layout.js';
 import {roomAt,route} from './navigation.js';
+import {ScuffleSound} from './scuffle-sound.js';
 
 const tau=Math.PI*2;
 const clip=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
@@ -21,7 +22,7 @@ export class Sound {
     if(this.ready) {
       const t=this.ctx.currentTime;
       approach(this.master.gain,this.volume,t,.04);
-      approach(this.score.gain,this.music,t,.04);
+      approach(this.score.gain,this.hushed?0:this.music,t,.04);
     }
   }
   start() {
@@ -67,6 +68,7 @@ export class Sound {
     this.master=this.gain(0,limiter);
     this.score=this.gain(0,this.master);
     this.bus=this.gain(1,this.master);
+    this.scuffle=new ScuffleSound(this);
     this.beds=this.gain(1,this.bus);
     this.wet=this.gain(.1,this.master);
     // Three independently damped early reflections / feedback tails.
@@ -188,7 +190,7 @@ export class Sound {
     set(source.gain.gain,a.level)
     set(source.pan.positionX,a.x);set(source.pan.positionY,a.y);set(source.pan.positionZ,a.z)
   }
-  location(p) {
+  location(p,lifetime=3.1) {
     if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z))return this.bus
     const c=this.ctx,a=this.acoustics(p)
     const pan=c.createPanner(),delay=c.createDelay(.3)
@@ -197,7 +199,7 @@ export class Sound {
     delay.delayTime.value=a.delay
     pan.connect(delay);delay.connect(this.bus)
     const filter=this.filter('lowpass',a.hz,.52,pan)
-    const source={p,pan,filter,gain:this.gain(a.level,filter),until:c.currentTime+3.1}
+    const source={p,pan,filter,gain:this.gain(a.level,filter),until:c.currentTime+lifetime}
     this.orient(source,a);this.sources.push(source)
     return source.gain
   }
@@ -278,6 +280,7 @@ export class Sound {
   }
   play(name,position) {
     if(!this.ready||this.ctx.state==='closed')return;
+    if(this.scuffle?.play(name,position))return;
     if(name==='growl'&&!position)position=this.creature;
     const out=this.location(position);
     const t=(hz,to,len,g,at=0,type='sine',attack=.006)=>this.tone(hz,to,len,g,at,out,type,attack);
@@ -407,6 +410,7 @@ export class Sound {
     this.creature=creature;
     this.room=(typeof room==='string'?byId[room]:room)||byId[s?.room]||roomAt(this.player);
     const pause=!!(paused||menu||!s);
+    this.scuffle?.update(dt,s?.fight?.danger,pause||!!s?.dialog||!!s?.ending);
     if(pause!==this.hushed) {
       this.hushed=pause;
       approach(this.beds.gain,pause?.083:1,t);

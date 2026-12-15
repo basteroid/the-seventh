@@ -8,6 +8,11 @@ import {byId,spots} from './layout.js'
 import {newGame,canEnter,tick,interact,act,nameOf,target,focus,upgrade} from './story.js'
 import {tells} from './pressure.js'
 import {evidenceFX} from './trauma.js'
+import {makeShard} from './shard.js'
+import {stepFight,sights,playerPose,renderFoes} from './fight.js'
+import {plume} from './plume.js'
+import {combatFX} from './combat-fx.js'
+import {stashes} from './stashes.js'
 import {abortExam} from './quarantine.js'
 
 const {sin,cos,atan2,PI,min,max,abs,hypot}=Math
@@ -39,6 +44,9 @@ export class Expedition{
     this.effects=evidenceFX(this.scene)
     this.hero=makeHuman(0);this.scene.add(this.hero.root)
     this.creature=makeCreature();this.scene.add(this.creature.root)
+    this.shards=[0,1,2].map(i=>{const m=makeShard(i);this.scene.add(m.root);return m})
+    this.gore=combatFX(this.scene);this.plume=plume(this.scene)
+    this.stashes=stashes(this.scene,this.nav)
     this.crew=[]
     this.t=0;this.next=0
     const c=document.createElement('canvas');c.width=c.height=128
@@ -46,7 +54,7 @@ export class Expedition{
     fade.addColorStop(0,'#000f');fade.addColorStop(.33,'#000b');fade.addColorStop(.6,'#0004');fade.addColorStop(1,'#0000')
     ctx.fillStyle=fade;ctx.fillRect(0,0,128,128)
     const material=new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,opacity:.83,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1})
-    this.shade=Array.from({length:8},(_,i)=>{
+    this.shade=Array.from({length:11},(_,i)=>{
       const m=new T.Mesh(new T.PlaneGeometry(i===7?2.45:1.26,i===7?2.25:.91),material)
       m.rotation.order='YXZ';this.scene.add(m);return m
     })
@@ -55,10 +63,12 @@ export class Expedition{
   }
   begin(data){
     this.airlift.stop();this.emergence=0;this.flying=false;this.sequence=null;this.shot=null;this.snow.clear?.();const s=this.s=data?.s||newGame()
-    upgrade(s);this.gripPoint=null;this.lastExposure=s.exposure;this.examAssist=0;this.recoil=null
+    upgrade(s)
+    for(const a of s.fight.foes){a.next=0;a.way=[]}
+    this.gripPoint=null;this.lastExposure=s.exposure;this.examAssist=0;this.recoil=null
     this.p=data?.p||{x:0,y:0,z:2.33,yaw:.52,pitch:-.116,facing:.52,duck:0,crouch:false,wet:0}
     Object.assign(this.p,{speed:0,vx:0,vz:0,run:false})
-    this.arm=2.27;this.lastYaw=this.p.yaw;this.vault=null;this.exhausted=false
+    this.arm=2.27;this.combatView=0;this.lastYaw=this.p.yaw;this.vault=null;this.exhausted=false
     this.operation=null;this.lastControl=null;this.sightAt=0;this.stride=0;this.roll=0;this.sway=0;this.assist=0
     this.locks(true)
     this.actors=s.npcs.map((n,i)=>{
@@ -74,7 +84,7 @@ export class Expedition{
     this.current=null;this.lastRoom=s.room;this.bulk.update(this,0,true)
     this.frame(.016,new Set(),true)
     if(!this.warmed){
-      this.optics.prime([this.creature.root,...this.effects.warm])
+      this.optics.prime([this.hero.root,this.shards[0].root,this.creature.root,this.gore.root,this.plume.root,...this.effects.warm])
       this.warmed=true
     }
   }
@@ -99,8 +109,9 @@ export class Expedition{
     })
   }
   use(id=this.current?.id){
-    if(this.s.exam)return
+    if(this.s.exam||this.s.fight.dash||this.s.fight.attack&&!this.s.fight.attack.done)return
     if(id===undefined||this.operation?.pending||this.vault)return
+    if(this.stashes.open(this,id))return
     const target=this.world.controls[id]
     this.lastControl=null
     if(!target){
@@ -314,7 +325,7 @@ export class Expedition{
     }
     const subject=this.actors[(s.dialog?.person??0)-1]
     const eyes=a=>a&&({x:a.x,y:a.y+1.54-(a.duck||0)*.44,z:a.z})
-    pose(p,hero,{flash:s.flash||s.heat,pitch:p.pitch,panic:s.panic/100,wound:1-s.health/100,crouch:max(p.duck,(hands?.press||0)*clamp((1.1+p.y-(hands?.target.y??1))*1.76,0,1)),
+    pose(p,hero,{combat:hands||this.vault||s.hidden||s.dialog||s.ending?null:playerPose(s),flash:s.flash||s.heat,pitch:p.pitch,panic:s.panic/100,wound:1-s.health/100,crouch:max(p.duck,(hands?.press||0)*clamp((1.1+p.y-(hands?.target.y??1))*1.76,0,1)),
       kneel:hands?.low?hands.press:0,rightHand:hands?.right,action:hands?.press||0,handTarget:hands?.target,gaze:hands?.target||eyes(subject),
       climb:this.vault?sin(this.vault.u*PI):0,wet:p.wet,fear:1-s.health/100,exhaustion:1-s.stamina/100,injury:1-s.health/100,startle:this.jolt})
     for(const a of this.actors){
@@ -344,6 +355,7 @@ export class Expedition{
         if(!n.visible&&a.job!==n.room)Object.assign(a,this.nav.free(stand(n,s)),{way:[],next:0,job:n.room,y:byId[n.room].y})
         continue
       }
+      const defending=n.striking>s.time&&n.defending
       const restrained=exam?.id===a.id
       const charging=exam?.violent&&exam.watcher===a.id
       if(charging&&!a.charging){a.way=[];a.next=0}
@@ -351,6 +363,8 @@ export class Expedition{
       if(restrained){
         a.speed=0;a.way=[];a.next=0
         a.yaw=turn(a.yaw,atan2(a.x-p.x,a.z-p.z),8,dt)
+      }else if(defending&&!freeze){
+        a.speed=0;a.yaw=turn(a.yaw,atan2(a.x-defending.x,a.z-defending.z),15,dt)
       }else if(charging&&!freeze){
         if(distance(p,a)>.94)this.steer(a,p,3.15,dt,true)
         else {a.speed=0;a.yaw=turn(a.yaw,atan2(a.x-p.x,a.z-p.z),8,dt)}
@@ -364,18 +378,18 @@ export class Expedition{
         const speaking=talk||n.speakingUntil>s.time
         const listening=talk?s.dialog.address:n.listener
         const listener=listening?this.actors[listening-1]:p
-        const focus=speaking?listener:subject&&distance(a,subject)<5?subject:this.sight?.[a.id]?.player&&distance(p,a)<3.7?p:null
+        const focus=defending?null:speaking?listener:subject&&distance(a,subject)<5?subject:this.sight?.[a.id]?.player&&distance(p,a)<3.7?p:null
         if(focus&&focus!==a&&a.speed<.17)a.yaw=turn(a.yaw,atan2(a.x-focus.x,a.z-focus.z),3.7,dt)
         const hear=s.air.source&&distance(s.air.source,a)<8&&s.air.disturbance>.12
         const symptoms=tells(s,a.id)
         pose(a,a.model,{...symptoms,wound:max(symptoms.wound,n.mem.hurt?.8:0),talking:speaking,fear:n.fear,
-          handTarget:restrained?this.gripPoint:charging?eye(p,1.44):null,rightHand:false,
-          action:restrained?hands.press:charging?.9:!speaking&&n.task==='work'&&distance(p,a)>3?.27+.18*sin(t*1.7+a.id):0,
+          handTarget:restrained?this.gripPoint:charging?eye(p,1.44):defending||null,rightHand:false,
+          action:restrained?hands.press:charging?.9:defending?sin(PI*(n.striking-s.time)/.45):!speaking&&n.task==='work'&&distance(p,a)>3?.27+.18*sin(t*1.7+a.id):0,
           anomaly:n.anomaly||0,gaze:hear?s.air.source:eyes(focus),startle:n.startledUntil>s.time?1:hear?s.air.disturbance:0,
           exhaustion:max(n.mind?.fatigue||0,clamp((a.speed-1.6)*.46,0,.9)),cold:byId[roomAt(a).id].outside?1:cold})
       }
     }
-    const a=this.enemy,c=s.creature
+    const a=this.enemy,c=s.creature,f=s.fight
     if(s.exposure&&this.lastExposure!==s.exposure){
       const {x,z,y,yaw}=s.exposure
       Object.assign(a,{x,z,y,yaw,way:[],speed:0,active:true,next:0,stage:s.stage})
@@ -402,13 +416,20 @@ export class Expedition{
       if(!a.active){Object.assign(a,this.nav.free(byId[c.room]));a.active=true}
       a.y=floorAt(a.x,a.z)
       a.model.root.visible=distance(p,a)<29
-      const hunt=c.state==='hunt'&&c.room===s.room&&!s.hidden
-      if(a.job!==c.room+c.state){a.job=c.room+c.state;a.next=0}
-      if(!freeze)this.steer(a,hunt?p:byId[c.room],c.speed,dt,hunt)
+      const hunt=c.state==='hunt'&&c.prey!=null
+      const dest=hunt?(c.prey===0?p:this.actors[c.prey-1]):byId[c.room]
+      const job=c.room+c.state+c.prey
+      if(a.job!==job){a.job=job;a.next=0;a.way=[]}
+      if(!freeze){
+        if(hunt&&distance(a,dest)<1.17){
+          a.speed=0;a.yaw=turn(a.yaw,atan2(a.x-dest.x,a.z-dest.z),8,dt)
+        }else this.steer(a,dest,c.speed,dt,hunt)
+      }
       if(a.model.root.visible){
         const bloom=this.options.calm||!this.emergence?1:T.MathUtils.smoothstep(this.t-this.emergence,0,2.1)
         const burst=s.exposure?clamp((s.time-s.exposure.at)/1.6,0,1):1
-        pose(a,a.model,{hunt,ground:floorAt,reveal:c.reveal*(.3+.7*bloom),burst,rupture:!!s.exposure})
+        pose(a,a.model,{hunt,ground:floorAt,hurt:clamp(1-(s.time-f.lastBlow)*3.2,0,1),stun:clamp((f.stun-s.time)*2,0,1),
+          windup:clamp(c.contact/.62,0,1),leap:sin(PI*clamp((c.contact-.52)/.22,0,1)),reveal:c.reveal*(.3+.7*bloom),burst,rupture:!!s.exposure})
       }
     }
   }
@@ -437,9 +458,12 @@ export class Expedition{
     const op=this.operation
     this.examAssist=damp(this.examAssist,s.exam?1:0,7,dt)
     const reach=this.assist=damp(this.assist,op&&op.age>0?op.press:0,13,dt)
-    const trail=new T.Vector3(sin(p.yaw),0,cos(p.yaw)).multiplyScalar(2.07-reach*(op?.low?1.52:.91))
-    trail.y=.28-.82*sin(p.pitch)+reach*.33
-    trail.addScaledVector(new T.Vector3(cos(p.yaw),0,-sin(p.yaw)),.61+.07*this.sway+(op?.low?.85:.46)*reach+(s.room==='cave'?.32:0))
+    // Keep the low, crawling enemies visible past the shoulder at arm's length.
+    const combat=this.combatView=damp(this.combatView,!s.exam&&!s.hidden&&!op&&!s.dialog?s.fight.danger:0,6,dt)
+    const trail=new T.Vector3(sin(p.yaw),0,cos(p.yaw)).multiplyScalar(2.07-.31*combat-reach*(op?.low?1.52:.91))
+    trail.y=.28-.82*sin(p.pitch)+reach*.33+.37*combat
+    const shoulder=.61+.07*this.sway+(op?.low?.85:.46)*reach+(s.room==='cave'?.32:0)+.76*combat
+    trail.addScaledVector(new T.Vector3(cos(p.yaw),0,-sin(p.yaw)),shoulder)
     if(this.examAssist>.001){
       const offset=this.examAssist
       trail.multiplyScalar(1-.54*offset)
@@ -459,7 +483,8 @@ export class Expedition{
     if(s.hidden){camera.position.copy(anchor);hero.root.visible=false}
     const lean=wind*.009*sin(this.t*2.9)+hit*.006*cos(this.t*3.1)-.012*this.sway
     this.roll=damp(this.roll,amplitude*lean,4.7,dt)
-    camera.rotation.set(p.pitch-.066+wind*.003*amplitude*sin(this.t*4.4),p.yaw,this.roll,'YXZ')
+    const aimOffset=atan2(shoulder*this.arm/full,2.38+1.76*this.arm/full)*combat
+    camera.rotation.set(p.pitch-.066-.105*combat+wind*.003*amplitude*sin(this.t*4.4),p.yaw+aimOffset,this.roll,'YXZ')
     if(reach>.0001&&op){
       const base=camera.quaternion.clone()
       camera.lookAt(op.target.x,op.target.y+.12,op.target.z)
@@ -496,6 +521,7 @@ export class Expedition{
       }
     }
     const objectiveSpot=focus(s)
+    this.stashes.update(this,point)
     for(const b of spots){
       if(s.taken[b.id]||room.id!==b.room)continue
       point(b.id,b.id==='fuel'&&s.pressure.stash?.hidden?'Место канистры':b.name,b,['tracks','fuel'].includes(b.id)?.61:1.28,objectiveSpot===b.id&&!(s.stage===0&&s.journal.shift&&goal==='mess'))
@@ -518,6 +544,7 @@ export class Expedition{
     this.operate(dt,keys,freeze)
     if(!freeze){
       if(!this.operation?.pending&&!s.dialog)this.walk(dt,keys)
+      stepFight(this,dt,keys)
       const r=roomAt(p)
       this.lastRoom=r.id
       const npcDistances={},npcPositions={},npcRooms={},npcFuelDistance={},playerSight={}
@@ -530,27 +557,31 @@ export class Expedition{
       tick(s,dt,{room:r.id,outside:r.outside,moving:!s.exam&&p.speed>.2,run:p.run,crouch:p.crouch,flash:s.flash,
         grip:keys.has('climb')&&(!s.exam||npcDistances[s.exam.id]<1.13),player:p,npcDistances,npcPositions,npcRooms,npcFuelDistance,playerSight,
         seen:s.creature.active&&this.nav.visible(eye(p,1.28-p.duck*.45),eye(enemy,1.1)),
+        toFoes:s.creature.active?sights(this,enemy):undefined,creaturePosition:{x:enemy.x,y:enemy.y,z:enemy.z},
         creatureRoom:roomAt(enemy).id,distance:distance(enemy,p),
         npcSight:this.observe()})
       this.locks()
     }
-    this.characters(dt,freeze);this.aim(dt);this.effects(this)
+    this.jolt=max(this.jolt,clamp(1-(s.time-max(s.fight.clash,s.fight.lastHurt))*5,0,1))
+    this.characters(dt,freeze);renderFoes(this,dt,freeze);this.aim(dt);this.effects(this);this.gore(this)
     this.shade.forEach((m,i)=>{
-      const a=i===0?p:i===7?enemy:this.actors[i-1]
-      m.visible=i===0||a.model.root.visible
+      const a=i===0?p:i===7?enemy:i>7?s.fight.foes.find(v=>v.id===i-7):this.actors[i-1]
+      m.visible=i===0||(i>7?this.shards[i-8].root.visible:a.model.root.visible)
+      if(!m.visible||!a)return
       const slope=a.z>22&&a.z<26&&a.x>30
       m.position.set(a.x,floorAt(a.x,a.z)+(slope?.066:byId[s.room].outside?.074:.018),a.z)
       m.rotation.set(-PI/2+(slope?.644:0),slope?0:a.facing??a.yaw,0)
     })
     this.world.update({x:p.x,z:p.z,power:s.power,time:this.t,storm:s.storm,calm:this.options.calm,taken:s.pressure.stash?.hidden?{...s.taken,fuel:true}:s.taken,gust:s.air.gust,disturbance:s.air.disturbance,operating:this.operation?.id,press:this.operation?.press||0})
     this.light(p,s,dt,this.t,this.forward,this.options,this.bulk.all)
+    this.plume(this)
     this.snow(s,p,this.t,freeze?0:dt,this.hero.motion,this.actors)
     const shot=shotKind(s)
     if(this.shot!==shot){this.shot=shot;this.shotStart=this.t}
     if(shot)sceneShot(this,shot,this.t-this.shotStart)
     if(this.flying)this.sequence=this.airlift.shoot(this,this.airTime)
     if(!s.ending&&!s.dialog&&!s.exam&&!s.hidden)this.markers()
-    else {this.points.length=0;this.current=null}
+    else {this.stashes.update(this);this.points.length=0;this.current=null}
     optics.draw(dt,s,this.t,p,this.options,s.dialog?.kind==='talk'&&!shot,p.yaw-this.lastYaw)
     this.lastYaw=p.yaw
   }

@@ -1,5 +1,6 @@
 import {shotKind,speech} from './sequences.js'
 import {drawEquipment,instrumentHit} from './equipment.js'
+import {fightCommand} from './fight.js'
 import {Expedition} from './game.js'
 import {radio,useItem,chapter} from './story.js'
 import {Sound} from './sound.js'
@@ -13,11 +14,24 @@ const canvas=el('scene'),title=el('title'),layer=el('layer'),hud=el('hud'),audio
 const read=(key)=>{try{return JSON.parse(localStorage.getItem('seventh.'+key))}catch{return null}}
 const write=(key,data)=>{try{localStorage.setItem('seventh.'+key,JSON.stringify(data));return true}catch{return false}}
 const options={...defaults,...read('options')}
-options.keys={...defaults.keys,...options.keys}
+// Preserve existing custom bindings when a newer build adds controls.
+const oldBindings=read('options')?.keys||{}
+options.keys={...oldBindings}
+for(const [id,code] of Object.entries(defaults.keys)){
+  if(id in options.keys)continue
+  options.keys[id]=[code,'KeyV','KeyH','KeyN','KeyK','KeyU','KeyY','KeyI','KeyO','KeyL'].find(v=>!Object.values(options.keys).includes(v))||code
+}
 const keys=new Set()
+let lockRequested=false
 let equipment=null,dialTime=0,flightClock=0,g,mode,back,bind='',selection=0,buttons=[],last=performance.now(),hasLock=false,drag=false
 let toast='',until=0,pending=[],autosave=0,savedAtStage=-1,noticeTimer,noteIndex=0,playing=false,activeDialog=null
-const slots=()=>['manual','auto'].map(k=>read(k)).filter(v=>v?.v===1&&v.s?.npcs?.length===6).sort((a,b)=>b.date-a.date)
+// The optional local console is injected by the development build only.
+const lab=typeof testConsole==='function'?testConsole({
+  game:()=>g,mode:()=>mode,playing:()=>playing,launch,resume,home,panel,select,sync,message,read,write,
+  options,slots:(test)=>slots(test),act:i=>buttons[i]?.click(),release:()=>keys.clear()
+}):null
+const slotKey=(k,test=lab?.active)=>test?lab.prefix+k:k
+const slots=(test=lab?.active)=>['manual','auto'].map(k=>read(slotKey(k,test))).filter(v=>v?.v===1&&v.s?.npcs?.length===6).sort((a,b)=>b.date-a.date)
 function apply(){
   document.documentElement.style.setProperty('--ui',options.large?'1.22':'1')
   audio.set(options.muted?0:options.volume,options.music)
@@ -31,8 +45,8 @@ function message(label){
 function save(k='manual'){
   if(!g||g.s.ending)return
   if(g.vault||g.operation?.pending){if(k==='manual')message('Дождитесь конца движения');return}
-  const ok=write(k,g.save())
-  if(k==='manual'||!ok)message(ok?'Игра сохранена':'Браузер запретил сохранение')
+  const ok=write(slotKey(k),g.save())
+  if(k==='manual'||!ok)message(ok?lab?.active?lab.saved:'Игра сохранена':'Браузер запретил сохранение')
   if(k==='auto'){autosave=g.s.time+84;savedAtStage=g.s.stage}
 }
 function grab(){
@@ -47,7 +61,7 @@ function select(i,scroll=false){
   if(scroll)buttons[selection].scrollIntoView({block:'nearest'})
 }
 function setMode(m){
-  equipment=null;globalThis.speechSynthesis?.cancel();keys.clear();bind='';mode=m;drag=false
+  lockRequested=false;equipment=null;globalThis.speechSynthesis?.cancel();keys.clear();bind='';mode=m;drag=false
   el('telemetry').hidden=!g||!playing||['flight','load','title'].includes(m)
   if(!el('telemetry').hidden)showStatus(g.s)
   if(m!=='game'&&document.pointerLockElement)document.exitPointerLock()
@@ -57,6 +71,7 @@ function setMode(m){
   hud.hidden=m!=='game'
   el('loading').hidden=m!=='load'
   buttons=[];selection=0
+  lab?.modeChanged(m)
 }
 function actionList(area,actions,number=true){
   buttons=[]
@@ -71,6 +86,7 @@ function actionList(area,actions,number=true){
   select(0)
 }
 function home(){
+  lab?.leave()
   playing=false;setMode('title')
   const files=slots(),actions=[]
   if(files.length)actions.push(['Продолжить',()=>launch(files[0])])
@@ -91,7 +107,7 @@ function panel(m,label,heading,body,actions=[],prev=null,wide=false){
   layer.querySelector('.panel').scrollTop=0
 }
 function loadMenu(prev){
-  const entries=['manual','auto'].map(k=>[k,read(k)]).filter(([,v])=>v?.v===1&&v.s)
+  const entries=['manual','auto'].map(k=>[k,read(slotKey(k))]).filter(([,v])=>v?.v===1&&v.s)
   panel('files','Кромка–6','Загрузить игру',entries.length?'':'<p>Записей пока нет.</p>',entries.map(([k,a])=>[(k==='manual'?'Вручную':'Автоматически')+'  ·  '+chapter(a.s)+'  ·  '+new Date(a.date).toLocaleString('ru-RU'),()=>launch(a)]),prev)
 }
 function config(keysMode,prev){
@@ -108,7 +124,7 @@ function config(keysMode,prev){
   const reset=layer.querySelector('[data-reset]')
   if(reset)reset.onclick=()=>{options.keys={...defaults.keys};apply();config(true,prev)}
 }
-async function launch(data,arrival=false){
+async function launch(data,arrival=false,inspect=false){
   audio.start()
   playing=true;setMode('load')
   pending=[];until=0;toast='';activeDialog=null
@@ -116,12 +132,14 @@ async function launch(data,arrival=false){
   try{
     g??=new Expedition(canvas,options)
     g.begin(data)
+    if(lab?.active)lab.loaded()
     if((typeof __PUBLIC_BUILD__==='undefined'||!__PUBLIC_BUILD__)&&location.search.includes('playtest'))window.expedition=g
     if(!data&&!arrival)save('auto')
     autosave=g.s.time+84;savedAtStage=g.s.stage
     if(!data)pending.push('Двигайтесь клавишами '+['forward','strafeL','back','strafeR'].map(id=>options.keys[id].replace('Key','')).join('')+'. Подойдите к журналу и нажмите '+options.keys.use.replace('Key','')+'.')
     last=performance.now()
-    if(arrival){
+    if(inspect&&lab?.active)lab.open()
+    else if(arrival){
       const step=()=>{last=performance.now();resume()}
       panel('arrival',data?'Кромка–6　/　смена восстановлена':'Кромка–6　/　первая смена',chapter(g.s),
         '<p>'+text(messageAt(g.s))+'</p><p class="fine">Фонарь　'+kbd(options.keys.flash)+'　·　Горелка　'+kbd(options.keys.heat)+'　·　Осмотреть　'+kbd(options.keys.use)+'</p>',
@@ -139,8 +157,9 @@ function resume(){
   setMode('game');grab()
 }
 function pause(){
-  panel('pause','Кромка–6　/　'+timeOf(g.s),'Пауза','<p>'+text(chapter(g.s))+'</p>',[
+  panel('pause',(lab?.active?lab.title:'Кромка–6')+'　/　'+timeOf(g.s),'Пауза','<p>'+text(chapter(g.s))+'</p>',[
     ['Продолжить',resume],['Сохранить',()=>save()],['Загрузить',()=>loadMenu(pause)],
+    ...(lab?.active?[[lab.openLabel,lab.open]]:[]),
     ['Настройки',()=>config(false,pause)],['Управление',()=>config(true,pause)],['В главное меню',()=>{save('auto');home()}]
   ],resume)
 }
@@ -160,7 +179,7 @@ function end(){
 }
 function book(page,note=0){
   noteIndex=note
-  panel(page,'Блокнот И. Рудина　/　'+timeOf(g.s),chapter(g.s),journal(g,page,note),[],resume,true)
+  panel(page,'Блокнот И. Рудина　/　'+timeOf(g.s),chapter(g.s),journal(g,page,note,options),[],resume,true)
   for(const b of layer.querySelectorAll('[data-page]'))b.onclick=()=>book(b.dataset.page)
   for(const b of layer.querySelectorAll('[data-index]'))b.onclick=()=>book('notes',Number(b.dataset.index))
   for(const b of layer.querySelectorAll('[data-item]'))b.onclick=()=>{useItem(g.s,b.dataset.item);resume()}
@@ -191,6 +210,7 @@ function dialog(){
   }
   speech(g.s,options)
   if(has)el('frame').append(visual)
+  if(lab?.active)lab.advise(d,buttons)
   back=d.choices.some(c=>c.id==='close')?close:null
 }
 function sync(){
@@ -203,6 +223,10 @@ function keyAction(id){
     if(id==='pause')return pause()
     if(['climb','forward','back','strafeL','strafeR','left','right','up','down'].includes(id))keys.add(id)
     return
+  }
+  if(id.startsWith('slot')||['attack','dodge','guard','call'].includes(id)){
+    if(id==='attack'||id==='guard')keys.add(id)
+    fightCommand(g,id,keys);return
   }
   switch(id){
     case 'pause':return pause()
@@ -237,7 +261,7 @@ document.addEventListener('keydown',e=>{
   const c=e.code,id=control(c)
   if(bind){
     e.preventDefault()
-    if(c!=='Escape'&&!arrows[c]&&!['F5','F9','Enter'].includes(c)&&!/^Digit/.test(c)){
+    if(c!=='Escape'&&!arrows[c]&&!['F5','F9','Enter'].includes(c)&&!lab?.reserved(c)&&(!/^Digit/.test(c)||bind.startsWith('slot')&&/^Digit[1-9]$/.test(c))){
       if(id)options.keys[id]=options.keys[bind]
       options.keys[bind]=c;apply()
     }
@@ -246,6 +270,7 @@ document.addEventListener('keydown',e=>{
   }
   if(mode==='flight'){if(['Space','Escape','Enter'].includes(c))finish();return}
   if(mode==='config'&&c!=='Escape')return
+  if(lab?.handle(e))return
   if(['Tab','Space','Enter','F5','F9','Escape'].includes(c)||id)e.preventDefault()
   if(e.repeat)return
   if(mode==='game'){
@@ -262,8 +287,19 @@ document.addEventListener('keydown',e=>{
   else if(/^Digit[1-9]$/.test(c))buttons[Number(c.at(-1))-1]?.click()
 })
 document.addEventListener('keyup',e=>keys.delete(control(e.code)))
-canvas.onmousedown=()=>{if(mode==='game'){drag=true;grab()}}
-document.addEventListener('mouseup',()=>drag=false)
+canvas.oncontextmenu=e=>e.preventDefault()
+canvas.onmousedown=e=>{
+  if(mode!=='game')return
+  drag=true
+  if(document.pointerLockElement!==canvas&&canvas.requestPointerLock&&!lockRequested){lockRequested=true;grab();return}
+  if(g.s.exam||e.button!==0&&e.button!==2)return
+  keys.add(e.button===0?'mouseAttack':'mouseGuard')
+  fightCommand(g,e.button===0?'attack':'guard',keys)
+}
+document.addEventListener('mouseup',e=>{
+  drag=false
+  keys.delete(e.button===0?'mouseAttack':'mouseGuard')
+})
 document.addEventListener('pointerlockchange',()=>{
   const locked=document.pointerLockElement===canvas
   if(!locked&&hasLock&&mode==='game')pause()
@@ -288,7 +324,9 @@ function frame(t){
   }else if(playing&&g&&(mode==='game'||mode==='dialog')){
     if(equipment&&t>dialTime){drawEquipment(equipment,g.s,selection,t*.001);dialTime=t+83}
     const {s,p,enemy}=g
+    if(lab?.active&&mode==='game')lab.before(dt)
     g.frame(dt,keys,mode==='dialog')
+    if(lab?.active&&mode==='game')lab.after()
     if(mode==='game')sync()
     while(s.events.length){
       const ev=s.events.shift()
@@ -307,5 +345,6 @@ function frame(t){
 }
 el('sound').onclick=()=>{audio.start();options.muted=!options.muted;apply();audio.play('click')}
 globalThis.speechSynthesis?.getVoices();apply();stencil(el('logo'));home();snowfall(el('blizzard'),title,()=>options.calm)
-if(location.hash==='#continue')launch(slots()[0],true)
+if(lab&&location.hash===lab.hash)lab.enter()
+else if(location.hash==='#continue')launch(slots()[0],true)
 requestAnimationFrame(frame)

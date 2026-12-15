@@ -285,7 +285,7 @@ export function lights(scene,world){
   scene.background=new T.Color(0x56718a)
   scene.fog=new T.FogExp2(0x738a9f,.026)
   let dominant=null,weight=0
-  const atmosphere=new T.Color()
+  const atmosphere=new T.Color(),flareTint=new T.Color(0x75cdff),flareOrigin=new T.Vector3()
   function update(p,s,dt,time,dir,options,doors=[]){
     const loc=byId[s.room]
     const open=loc.outside,failure=!s.power,cave=s.room==='cave',dark=failure||cave
@@ -342,6 +342,39 @@ export function lights(scene,world){
     }else{
       fill.position.set(p.x-dir.x,p.y+1.84,p.z-dir.z)
       fill.intensity=dark?.25:1.06
+    }
+    // Reuse the local fill, preserving the light and shadow shader variants.
+    fill.distance=3.8
+    const plume=s.fight?.flame
+    const heatAge=plume?s.time-plume.at:-1
+    if(heatAge>=0&&heatAge<.35){
+      const pulse=1-T.MathUtils.smoothstep(heatAge,.264,.35)
+      const flicker=options.calm?.67:1+.076*Math.sin(time*28)+.039*Math.cos(time*43)
+      flareOrigin.set(plume.x,plume.y,plume.z).lerp(torch.position,.63)
+      fill.position.lerp(flareOrigin,Math.min(1,pulse*2))
+      fill.color.lerp(flareTint,pulse)
+      fill.distance+=.89*pulse
+      fill.intensity+=5.82*pulse*flicker
+    }
+    const bolt=s.fight?.bolt
+    const elapsed=bolt?s.time-bolt.at:-1
+    if(elapsed>=0&&elapsed<.215){
+      const pulse=(1-T.MathUtils.smoothstep(elapsed,.012,.215))*(options.calm?.32:1)
+      flareOrigin.set(p.x+.32*Math.cos(p.facing),p.y+1.29-.39*p.duck,p.z-.32*Math.sin(p.facing))
+      flareOrigin.addScaledVector(dir,.89)
+      fill.position.lerp(flareOrigin,Math.min(1,pulse*3))
+      fill.color.lerp(flareTint,Math.min(1,pulse*1.6))
+      fill.intensity+=7.16*pulse
+    }
+    const blast=s.fight?.blast
+    const age=blast?s.time-blast.at:-1
+    if(age>=0&&age<.44){
+      const pulse=1-T.MathUtils.smoothstep(age,.026,.44)
+      const from=fill.intensity
+      fill.position.set(blast.x,blast.y+.51+.67*age,blast.z)
+      fill.distance=6.9
+      fill.color.setHex(blast.slot===10?0x84cdff:blast.slot===9?0xffbc76:0xff7c39)
+      fill.intensity=(from+(blast.slot===9?32:24))*(options.calm?.32:1)*pulse
     }
   }
   return update

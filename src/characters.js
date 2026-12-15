@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { Tailor, TAU, clamp, randomSource } from './costume.js';
+import { makeScuffle } from './scuffle.js';
 import { skinShader } from './dermis.js';
 import { plantar, hands } from './kinetics.js';
 import { portrait } from './portrait.js';
@@ -69,6 +70,7 @@ export function makeHuman(index=0) {
   const mesh=g.finish(), {conditions:weather,stress}=skinShader(mesh,index);
   const mist=breath(head), lamp=index===0?torch(arms[1].wrist):null;
   const root=g.root;
+  const scuffle=index===0?makeScuffle(root,hips,spine,head,arms,lamp):null;
   const headSize=index===0?1:index===3?1.026:1.074;
   head.position.y-=index===0?.003:.017;
   head.scale.set(headSize,1+.5*(headSize-1),headSize);
@@ -119,7 +121,8 @@ export function makeHuman(index=0) {
     ice+=(cold-ice)*(1-exp(-dt*(cold>ice?.51:.139)));
     jolt=max(clamp(+state.startle||0),jolt*exp(-dt*4.8));
     weather.set(ice,clamp(+state.wet||0),time,anomaly);
-    const gait=stride(dt,state,moving,run,crouch,climb,t,kneel);
+    const stance=scuffle?.prepare(dt,state,gesture,climb)||0;
+    const gait=stride(dt,state,moving,run,clamp(crouch+(1-crouch)*stance),climb,t,kneel);
     const phase=gait.phase,twist=cos(phase)*moving*gait.forward;
     if(age>nextBreath){
       nextBreath=age+1.26+rand()*2.57;
@@ -249,10 +252,12 @@ export function makeHuman(index=0) {
         lamp.visible=arm>.035;
         lamp.rotation.x=look-spine.rotation.x-leg.shoulder.rotation.x-leg.elbow.rotation.x-leg.wrist.rotation.x;
         lamp.rotation.y=-.19;
+        lamp.rotation.z=0;
       }
     }
+    scuffle?.pose(look,moving,phase);
     touch(state.handTarget,gesture,state.rightHand||false);
   }
   update(0,{});
-  return {root,update,mesh,head,motion,arms,face};
+  return {root,update,mesh,head,motion,arms,face,scuffle};
 }

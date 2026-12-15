@@ -2,6 +2,8 @@ import {crew} from './crew.js'
 import {byId} from './layout.js'
 import {isCarrier} from './pressure.js'
 import {answerToCheck} from './evidence.js'
+import {initFight,equipmentName} from './gear.js'
+import {clearPrey} from './hunt.js'
 
 const {min,max,round}=Math
 const bounded=v=>min(100,max(0,v))
@@ -81,7 +83,7 @@ export function crewLine(s){
 }
 export function statusLine(s,clock){
   return '['+[byId[s.room].name,clock,s.temp.toFixed(1).replace('.',',')+' °C',bodyState(s)+' '+Math.ceil(s.health)+' %','паника '+round(s.panic)+' %',
-    'ДТ '+Math.ceil(s.fuel)+' %, свет '+Math.ceil(s.battery)+' %, скальпели '+s.blades+', оружия нет',crewLine(s)].join(' | ')+']'
+    'ДТ '+Math.ceil(s.fuel)+' %, свет '+Math.ceil(s.battery)+' %, скальпели '+s.blades+', '+equipmentName(s),crewLine(s)].join(' | ')+']'
 }
 export function offerExam(s,id,kind){
   const n=s.npcs[id-1],m=methods[kind]
@@ -117,6 +119,11 @@ function burst(s,n,ctx){
   const origin=ctx.npcPositions?.[n.id]||byId[s.room]
   n.exposed=true;n.alive=n.visible=n.follow=n.isolated=false;n.task='rupture'
   s.exposure={id:n.id,room:s.room,at:s.time,x:origin.x,y:origin.y,z:origin.z,yaw:origin.yaw||0}
+  const found=!s.fight?.owned[0]
+  const fight=initFight(s)
+  fight.stun=0;fight.broken=0;fight.stagger=0
+  clearPrey(s)
+  s.creature.aggressor=null;s.creature.grudgeUntil=0
   s.panic=100
   s.risk+=2;s.noise=s.time+32;s.hits++
   hurt(s,24,'рваная рана плеча')
@@ -132,7 +139,7 @@ function burst(s,n,ctx){
   }
   mark(s,origin,1.36);mark(s,ctx.player,.48)
   const body='Кровь вскакивает на край чашки. На груди расходится шов. Вместе с тканью рвётся кожа. Из-под рёбер выворачивается вторая мокрая челюсть. Мне в плечо вонзается осколок кости. Пахнет горелой плотью.'+(injured.length?' Пострадали — '+injured.join(', ')+'.':'')
-  s.journal.positive={title:'Проба • '+crew[n.person].name,body:body+'\n\nОстатки формы и личную запись можно сверить в лаборатории.'}
+  s.journal.positive={title:'Проба • '+crew[n.person].name,body:body+(found?'\n\n'+s.journal.kit0.body:'')+'\n\nОстатки формы и личную запись можно сверить в лаборатории.'}
   Object.assign(s.creature,{room:s.room,target:s.room,state:'hunt',active:true,trapped:false,reveal:1,speed:2.86,contact:0,memory:24,moved:s.time+4,next:s.time+28})
   if(s.stage===8){s.stage=7;s.hold=0;s.plan=null;delete s.journal.flight}
   flashback(s,body,'tear',origin,8.5)

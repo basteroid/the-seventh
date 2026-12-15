@@ -9,8 +9,11 @@ import {
 import { greeting,account,testimony,council } from './debate.js';
 import {hydratePressure,tickPressure,checkStash,comfortPressure} from './pressure.js'
 import {prepare,advanceExam,offerExam,commence,dressing,tension,hurt,flashback} from './quarantine.js'
+import {initFight,supply,award} from './gear.js'
+import {prey,clearPrey} from './hunt.js'
+import {harmCrew,defend} from './fight.js'
 export function upgrade(s){
-  hydrate(s);prepare(s);hydratePressure(s)
+  hydrate(s);prepare(s);hydratePressure(s);initFight(s)
   if(s.exposure)resumeChannel(s);
   return s
 }
@@ -209,6 +212,7 @@ function nextRoom(from,to,barrier) {
 }
 function retreat(s) {
   const a=s.creature;
+  clearPrey(s);
   a.state='retreat'; a.memory=0; a.target=s.sealed?'cold':'tunnel';
   if(s.room===a.target) a.target='garage';
   a.room=nextRoom(a.room,a.target,s.barricade);
@@ -216,64 +220,79 @@ function retreat(s) {
   a.next=s.time+68+rng(s)*65; a.contact=0;
 }
 function threat(s,dt,ctx) {
-  const a=s.creature;
+  const a=s.creature,f=s.fight;
   const same=(ctx.creatureRoom||a.room)===s.room;
   const d=ctx.distance??(same?4:100);
   if(!a.active) return;
+  if(!f.owned[0]){
+    clearPrey(s);a.speed=0;a.contact=0;return;
+  }
   if(s.exposure&&s.time-s.exposure.at<1.6){
     a.reveal=1;a.speed=0;a.memory=24;a.contact=0;return
   }
-  if(s.exposure&&a.state==='hunt')a.speed=2.86;
   if(s.sealed && s.barricade && s.stage>=7 && ['cave','tunnel'].includes(ctx.creatureRoom||a.room)){
     a.active=false; a.trapped=true; a.state='idle'; a.speed=0;
+    clearPrey(s);a.contact=0;
     emit(s,'За заслонкой глухой удар. Ещё один. Тишина.','knock');
     return;
   }
   a.reveal=s.exposure?1:clamp(.17+.16*(s.stage-4)+(a.state==='hunt'?.22:0)+s.risk*.04,.12,1);
+  if(f.stun>s.time){a.speed=0;a.contact=0;return;}
   a.memory=Math.max(0,a.memory-dt);
   if(a.state==='retreat') {
+    clearPrey(s);a.contact=0;a.speed=3.1;
+    // A broken shell sends the creature back under the station. Respect
+    // the recovery deadline even if it is still visible by the doorway.
+    if(f.broken>s.time||f.broken>0&&s.time<Math.min(a.next,f.broken+15))return;
     if(s.time>=a.moved){
       if(a.room===a.target || s.time>a.next-42) {a.state='watch'; a.speed=0;}
       else {a.room=nextRoom(a.room,a.target,s.barricade); a.moved=s.time+5.4;}
     }
     return;
   }
-  // An early sighting is only a brief observation. No collision damage here.
+  const close=ctx.seen??same;
   if(a.state==='watch') {
     a.speed=0;
-    if(s.time<a.next) return;
+    const nearby=!s.hidden&&close&&d<=5.8||s.npcs.some(n=>{
+      const sight=ctx.toFoes?.[n.id];
+      return n.visible&&n.alive&&!n.isolated&&!n.exposed&&sight?.seen&&sight.d>=0&&sight.d<=5.8;
+    });
+    if(s.time<a.next&&!nearby&&!(a.grudgeUntil>s.time))return;
     a.state='stalk'; a.speed=1.45; a.target=pick(s,['mess','walk','cold','med',s.room]);
     a.moved=s.time; a.next=s.time+57+rng(s)*53;
   }
+  const selected=prey(s,dt,ctx);
+  const quarry=selected?.id?person(s,selected.id):null;
   const hearing=ctx.run?24:ctx.moving?(ctx.crouch?2.3:9):1.6;
   const lit=s.heat||(ctx.flash??s.flash);
-  const close=ctx.seen??same;
   const heard=d<hearing || (s.noise>s.time&&d<26);
   const seen=close && d<(lit?20:ctx.crouch?3.8:s.power?11:7);
-  const detect=!s.hidden && (heard||seen);
+  const detect=selected||!s.hidden && (heard||seen);
   if(detect) {
-    a.memory=10+(ctx.run?7:0); a.target=s.room;
-    if(a.state!=='hunt' && d<15) {
-      a.state='hunt'; a.speed=s.exposure?2.86:2.65+.08*s.risk; a.next=s.time+26;
-      emit(s,lit?'Оно смотрит на свет. Погаси фонарь и уйди за угол.':'Тише. Идёт на звук. Пригнись или спрячься.','growl');
+    a.memory=10+(!quarry&&ctx.run?7:0);
+    a.target=quarry?(ctx.npcRooms?.[quarry.id]||quarry.lastRoom||quarry.room):s.room;
+    if(a.state!=='hunt' && (selected||d<15)) {
+      a.state='hunt'; a.next=s.time+26;
+      emit(s,quarry?'':lit?'Оно смотрит на свет. Погаси фонарь и уйди за угол.':'Тише. Идёт на звук. Пригнись или спрячься.','growl');
     }
   }
+  a.speed=a.state==='hunt'?(s.exposure?2.86:2.65+.08*s.risk):1.45;
   if(!a.memory && a.state==='hunt' || s.time>=a.next) {retreat(s); return;}
   if(s.time>=a.moved){
     if(!a.memory && (a.room===a.target || rng(s)<.43)) a.target=pick(s,['shop','walk','drill',s.room]);
     a.room=nextRoom(a.room,a.target,s.barricade);
     a.moved=s.time+(a.state==='hunt'?4.5:9.2);
   }
-  a.contact=(a.state==='hunt' && !s.hidden && d<1.6 && close)?a.contact+dt:0;
-  if(a.contact>.72) {
-    const escort=witness(s).find(n=>n.follow && (ctx.npcRooms?.[n.id]||n.room)===s.room);
-    if(escort && !escort.mem.hurt){
-      escort.mem.hurt=true; escort.stress=87; escort.follow=false; escort.room='med';
-      emit(s,name(s,escort.id)+' вытаскивает меня и уходит в медпункт. На полу кровь.','scream');
-    } else {
-      hurt(s,s.stage>=6?32:25,'прокол бока');s.hits++
+  const contact=a.state==='hunt'&&selected?.seen&&selected.d<1.6;
+  if(contact&&!a.contact)s.events.push({sound:'leap',position:ctx.creaturePosition});
+  a.contact=contact?a.contact+dt:0;
+  if(a.contact>=.72) {
+    if(quarry)harmCrew(s,quarry.id,'boss');
+    else if(!defend(s,a)) {
+      hurt(s,s.stage>=6?32:25,'прокол бока');s.hits++;f.lastHurt=s.time;
       flashback(s,'Что-то твёрдое рвёт бок под рёбрами. На вдохе из раны выходит воздух с кровью. Я зажимаю куртку, но ладонь скользит.','hurt',null,5.8)
     }
+    if(f.stun>s.time){clearPrey(s);a.speed=0;a.contact=0;return;}
     retreat(s);
   }
 }
@@ -717,6 +736,17 @@ export function act(s,key) {
   const [cmd,arg,extra,detail]=key.split(':');
   switch(cmd){
     case 'close': s.discussion=null;return;
+    case 'winchBelt': {
+      const message='Ремень соскальзывает с крюка. На обратной стороне прилипла бирка от груза. «Из скважины не поднимать. Стучит изнутри». Если подать питание на пульт буровой, можно достать мешок.'
+      record(s,'belt','Лебёдка · ремень найден',message)
+      return note(s,'Груз на глубине',message)
+    }
+    case 'takeKit': {
+      award(s,+arg);
+      if(arg==='6')record(s,'belt','Лебёдка · груз поднят','Ремень остался на лебёдке. Из мешка я достал пилу «Зубр».')
+      const entry=s.journal['kit'+arg];
+      return note(s,entry.title,entry.body);
+    }
     case 'test':return offerExam(s,+arg,extra)
     case 'commit':return commence(s,+arg,extra)
     case 'blades':{
@@ -832,9 +862,10 @@ export function act(s,key) {
       const text='Лента втягивается в щель. В руке остаётся только скользкий холод.\n\n— На том конце что-то дёргало за меня, как за ниточку. Ещё до вспышки у люка был человек с мерным тросом. Видишь, почему я испугал'+(crew[n.person].female?'ась':'ся')+'?';
       const call=text+'\n\nПередаю по общему каналу, что мы оба живы.';
       record(s,'saved','После спасения • '+name(s,n.id),call);
+      award(s,3);
       remember(s,n,'rescued','self',n.id);
       news(s,'rescued',0);
-      return talk(s,n.id,call);
+      return talk(s,n.id,call+'\n\n'+s.journal.kit3.body);
     }
     case 'freq':
       if(+arg!==s.freq) {
@@ -964,6 +995,7 @@ export function interact(s,id) {
   const rescuing=id===s.incident&&pending(s);
   atSpot(s,id);
   if(rescuing || !s.dialog || s.dialog.title==='Нет питания') return;
+  supply(s,id);
   if(id==='med'&&(!s.cabinet||(s.blades<2&&s.fuel>=3)))s.dialog.choices.splice(-1,0,
     {id:'blades',label:s.cabinet?'Подготовить запасной скальпель · 3 % ДТ':'Взять три скальпеля из шкафа'})
   if(id==='lab'&&s.exposure&&s.stage>=3)s.dialog.choices.splice(-1,0,{id:'trace',label:'Восстановить фотографию и запись имитации'})

@@ -28,3 +28,13 @@ qa/v3/*
 qa/v3/recheck/*
 !qa/v3/recheck/bench.json
 qa/v3/ordeal/failure.jpg
+!build/THE-SEVENTH-3.1-offline.zip
+build/standard/
+build/TESTER.*
+src/test-console.js
+src/test-jump.js
+src/test-route.js
+tests/test-console.mjs
+tests/tester-start.mjs
+tests/test-route.test.js
+tests/jump-check.js

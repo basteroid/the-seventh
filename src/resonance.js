@@ -111,6 +111,15 @@ export function animateBody(body) {
     bursting=active;
     started=true;
     const legsOpen=smooth(awake,.18,.55),full=smooth(awake,.56,.94),closed=1-legsOpen;
+    // Keep the host reveal independent of combat. An impact travels from
+    // the breast through the crest and finally into the unsupported folds.
+    const responsive=(1-jerk)*(.27+.73*legsOpen);
+    const dazed=responsive*smooth(state.stun||0,0,.49);
+    const hit=responsive*clamp(state.hurt||0);
+    const recoil=hit*(1.12-.49*cos(hit*9.41));
+    const throwHead=(responsive-dazed)*clamp(state.leap||0);
+    const brace=(responsive-dazed-throwHead)*clamp(state.windup||0);
+    const shudder=sin(t*39+.51*sin(t*9))*(hit*.097+dazed*.042+brace*.027);
     // At the walls and in the station's 4 m links the body contracts, so the
     // sensory sail and the supporting joints can clear the bulkhead aperture.
     const edge=max(abs(root.position.x-16*Math.round(root.position.x/16)),abs(root.position.z-16*Math.round(root.position.z/16)));
@@ -125,8 +134,8 @@ export function animateBody(body) {
     const throb=pow(max(0,cos(voice+.37*sin(voice*.55))),5);
     const rebound=pow(max(0,cos(voice-.94)),7);
     motion.breath=.5+.5*sin(voice);
-    wave.set(t,awake,max(throb,shock),lunge);
-    material.userData.release.value.set(shock,burst,jerk);
+    wave.set(t,awake,max(throb,shock,brace,hit),lunge);
+    material.userData.release.value.set(max(shock,.45*hit),burst,jerk);
     const g=state.ground;
     const roll=lean(.085*sin(phase)*gait-.026*turning+.057*full,dt,71,7.9);
     const sink=weight(-.056*gait*abs(sin(phase))-.12*lunge+.049*throb,dt,106,12);
@@ -135,24 +144,29 @@ export function animateBody(body) {
     // mantle. In pursuit: the throat lengthens and the crown snaps forward.
     thorax.scale.set((.475+.417*legsOpen+.178*full+.104*shock)*(1-.183*narrow),.324+.433*legsOpen+.309*full+.508*folded-.049*narrow*full,
       .98+.21*closed+.094*full-.61*folded);
-    thorax.position.y=(.736+sink)*thorax.scale.y-.041*closed+.144*folded+.048*shock;
-    thorax.position.x=.092*closed*sin(phase*1.64);
-    thorax.rotation.x=.066*sin(phase)*gait+.028*sin(2*t)-.12*lunge-.126*quake;
-    thorax.rotation.z=roll+.179*quake-.16*shock;
+    thorax.scale.y*=1-.32*dazed-.139*brace;
+    thorax.position.y=(.736+sink)*thorax.scale.y-.041*closed+.144*folded+.048*shock+
+      .108*throwHead+.096*dazed+.137*closed*responsive*lunge;
+    thorax.position.x=.092*closed*sin(phase*1.64)+.081*recoil-.135*dazed;
+    thorax.position.z=.114*brace-.154*throwHead+.075*recoil;
+    thorax.rotation.x=.066*sin(phase)*gait+.028*sin(2*t)-.12*lunge-.126*quake+.114*brace-.119*throwHead+.072*recoil;
+    thorax.rotation.z=roll+.179*quake-.16*shock-.163*recoil+.159*dazed+shudder;
     thorax.rotation.y=.108*cos(phase)*gait+.19*closed*sin(phase);
     bell.scale.set(1+.26*vent+.38*closed,1+.25*vent+.44*closed,1+.088*vent+.18*closed);
     bell.rotation.x=.09*sin(voice-.28);
     bell.rotation.z=-.18*roll;
     const strike=neck(.054+.22*legsOpen+.369*full+.082*throb-.093*gait-.086*lunge,dt,94,10);
     const spasm=pow(max(0,cos(voice*.541+1.013)),14)*sin(t*21.22);
-    crest.rotation.x=(-.891*closed+.051*sin(1.72*t)+.066*throb-.083*lunge)*(1-folded)+.219*shock;
-    crest.rotation.y=(.123+.167*listen)*sin(t*.72)+.087*sin(t*2.35)-.032*turning+.154*quake;
-    crest.rotation.z=.083+.149*sin(t*.58)-.23*listen-.13*rebound-.291*shock+.093*spasm;
-    crest.position.y=strike+folded*(.751-strike)+.054*shock;
-    crest.position.z=-.265-.163*lunge-.081*full+.116*folded;
+    crest.rotation.x=(-.891*closed+.051*sin(1.72*t)+.066*throb-.083*lunge)*(1-folded)+.219*shock+
+      .166*brace-.079*throwHead+.171*recoil-.263*dazed;
+    crest.rotation.y=(.123+.167*listen)*sin(t*.72)+.087*sin(t*2.35)-.032*turning+.154*quake+.32*recoil-.224*brace+shudder;
+    crest.rotation.z=.083+.149*sin(t*.58)-.23*listen-.13*rebound-.291*shock+.093*spasm-.253*recoil+.377*dazed;
+    crest.position.y=strike+folded*(.751-strike)+.054*shock+.109*brace-.093*dazed;
+    crest.position.z=-.265-.163*lunge-.081*full+.116*folded+.168*brace-.279*throwHead+.102*recoil;
     crest.scale.set(.485+.511*legsOpen+.214*full+.066*shock,.439+.434*legsOpen+.18*full-.113*folded,.661+.319*legsOpen+.14*full);
     const scream=pow(max(0,cos(voice*.676+1.127*sin(voice*.43))),3);
-    const open=jaw((.083+.207*listen+.28*full+.267*scream+.111*throb+.057*spasm)*sever+.79*shock,dt,178,11.4);
+    const open=jaw((.083+.207*listen+.28*full+.267*scream+.111*throb+.057*spasm)*sever+
+      .79*shock+.366*brace+.241*throwHead+.152*hit,dt,178,11.4);
     const loose=jawReturn(open,dt,64,7.36);
     const twist=split(.106*sin(t*4.85)+.22*quake+.174*throb,dt,271,17.4);
     const {a,b}=face;
@@ -174,18 +188,18 @@ export function animateBody(body) {
     mirror.rotation.z=.158*sin(t*4)+.097*spasm;
     for(const {base,tip,s,j,returning} of fins){
       const late=smooth(awake,.41+.042*j,.82+.04*j);
-      const flex=returning(s*(.19*sin(t*2+j*.51)+.39*throb)-.041*turning,dt,94-j*8,6.1);
+      const flex=returning(s*(.19*sin(t*2+j*.51)+.39*throb+.41*brace-.55*dazed)-.041*turning+.54*hit,dt,94-j*8,6.1);
       base.scale.setScalar(.097+.852*late*(1-.364*narrow));
       const corkscrew=-.283+.345*j+.309*narrow;
       base.rotation.z=s*(-1.97*(1-late)+corkscrew*late)+flex;
       base.rotation.y=.118+.238*j+.11*cos(t*3+j)+.126*quake;
       tip.rotation.z=flex*.84-.23*s*rebound+late*(.38-.093*j);
-      tip.rotation.x=.32*sin(2.34*t+j*.78+s)+.04*turning;
+      tip.rotation.x=.32*sin(2.34*t+j*.78+s)+.04*turning+.38*throwHead-.42*recoil;
     }
     for(const {base,s,j,returning} of plates){
       const open=smooth(awake,.221+.034*j,.51+.036*j);
       const flex=returning(.22*throb-.04*j+.14*cos(voice-j*.43)-.022*turning,dt,68,6.3);
-      base.rotation.z=s*(closed*.25-.84*open-.54*full+flex+.38*quake);
+      base.rotation.z=s*(closed*.25-.84*open-.54*full+flex+.38*quake+.46*brace-.22*throwHead+.49*dazed);
       base.rotation.y=s*(.062*j+.08*sin(phase*.67+j));
       base.scale.set(1+.21*listen,1-.28*full,1-.35*full);
     }
@@ -194,10 +208,10 @@ export function animateBody(body) {
     const unfold=smooth(awake,.302,.741);
     const beckon=armLift(.169*cos(t*2.7)+.09*sin(voice*1.63)-.077*turning+.763*shock,dt,119,8.17);
     signal.upper.scale.setScalar(.039+unfold*.947);
-    signal.upper.rotation.z=-1.24*(1-unfold)+.161+beckon;
-    signal.upper.rotation.y=.043+.187*cos(.98*t)+.18*spasm;
+    signal.upper.rotation.z=-1.24*(1-unfold)+.161+beckon+.47*brace-.69*dazed+.137*hit;
+    signal.upper.rotation.y=.043+.187*cos(.98*t)+.18*spasm+.998*throwHead-.37*brace;
     signal.mid.rotation.z=-.42+.273*cos(t*2.9)+.464*open;
-    signal.mid.rotation.x=-.086-.52*lunge+.221*sin(voice+.71);
+    signal.mid.rotation.x=-.086-.52*lunge+.221*sin(voice+.71)-.44*throwHead+.31*brace;
     const twistHand=wrist(.255*sin(voice*1.18)+.431*beckon+.18*spasm,dt,89,6.32);
     signal.hand.rotation.set(-.238+twistHand,-.244+.313*sin(t*3.91),.312+.261*twistHand);
     for(let i=0;i<signal.digits.length;i++){
@@ -245,7 +259,7 @@ export function animateBody(body) {
       inv.copy(joint.matrixWorld).invert();
       toe.position.copy(target.applyMatrix4(inv));
     }
-    settle(dt,t,full,clamp(+state.wind||0),lunge+throb,state.ground,jump);
+    settle(dt,t,full,clamp(+state.wind||0),lunge+throb+throwHead-hit,state.ground,jump);
   }
   return {motion,update};
 }
