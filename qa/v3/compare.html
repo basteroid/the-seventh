@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>СЕДЬМОЙ • Сравнение сборок</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#e3e7e5;background:#0c141a;font:16px/1.5 "Segoe UI",sans-serif}main{width:min(94vw,1640px,151vh);margin:0 auto}
+header,footer,.meta{display:flex;align-items:center;justify-content:space-between;gap:1em;flex-wrap:wrap}
+header{margin:2.7vh 0 1.7vh}h1{font-size:clamp(20px,2.1vw,36px);letter-spacing:.085em;margin:0;font-weight:650}
+small,footer,button,a,.tag{font:13px/1.5 Consolas,monospace;letter-spacing:.045em}
+small,footer{color:#a1b1b8}a{color:#ffc792;text-underline-offset:4px}nav{display:flex;flex-wrap:wrap;gap:.45em;margin-bottom:1.55vh}
+button{color:#d5dde0;background:#18242c;padding:.45em .88em;border:1px solid #2b3c44;cursor:pointer}
+button:hover,button[aria-pressed=true]{color:#ffe1be;background:#382b24;border-color:#da9d6c}
+figure{margin:0;position:relative;overflow:hidden;aspect-ratio:16/9;background:#071219;--split:48%}
+img,input{display:block;width:100%;height:100%;position:absolute;inset:0}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.tag{position:absolute;top:3%;padding:.4em .8em;left:2%;background:#000c;color:white}
+.tag.right{right:2%;left:auto;color:#ffcd9e}
+.divider{height:100%;width:2px;position:absolute;top:0;left:var(--split);background:#fffbee;box-shadow:0 0 4px #071219}
+.divider b{position:absolute;top:50%;transform:translate(-50%,-50%);border-radius:50%;width:42px;height:42px;background:#fffbee;color:#111;display:grid;place-items:center;font-size:23px}
+input{cursor:ew-resize;opacity:0;margin:0;touch-action:none}
+figure:focus-within{outline:2px solid #ffc792;outline-offset:3px}
+footer{padding:1.25em 0 2em}.meta{margin:.65em 0}#title{font-weight:550}
+</style></head>
+<body><main>
+<header><h1>СЕДЬМОЙ</h1><small>КРОМКА–6　 /　 СРАВНЕНИЕ СБОРОК　　 1920 × 1080</small></header>
+<nav aria-label="Сцены"></nav>
+<figure>
+<img id="right" alt="Сборка 3.0"><img id="left" alt="Сборка 2.0">
+<span class="tag">2.0</span><span class="tag right">3.0</span>
+<div class="divider" aria-hidden="true"><b>↔</b></div>
+<input aria-label="Доля исходной версии" type="range" min="0" max="100" value="48">
+</figure>
+<div class="meta"><span id="title"></span><small>Передвигайте границу мышью или стрелками</small></div>
+<footer><span>Кадры игрового процесса. Положение камеры и фазы движения меняются между запусками.</span>
+<a id="before" target="_blank">До ↗</a><a id="after" target="_blank">После ↗</a>
+<a target="_blank" href="ordeal/manifest.jpg">Превращение ↗</a><a href="../../build/THE-SEVENTH.html">Запустить игру ↗</a></footer>
+</main>
+<script>
+const entries=[
+  ['portrait','Разговор','Нина Соколова • кожа, взгляд, волосы, швы и воротник'],
+  ['mess','Столовая','Вечерняя смена. Глубина резкости и одежда'],
+  ['stride1','Ходьба','Движение к вахтенному журналу'],
+  ['walk','Переход','Переход к дизельной'],
+  ['storm','Метель','Порывы ветра на открытой палубе'],
+  ['diesel','Авария','Дизельная после отключения питания'],
+  ['lab','Лаборатория','Освещение рабочей поверхности'],
+  ['cave','Подо льдом','Организм на льду в свете фонаря']
+]
+const $=q=>document.querySelector(q)
+for(const [key,name,detail] of entries){
+  const button=document.createElement('button')
+  button.textContent=name
+  button.onclick=()=>{
+    for(const b of document.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button))
+    $('#title').textContent=detail
+    $('#left').src=$('#before').href='../after/'+key+'.jpg'
+    $('#right').src=$('#after').href='final/'+key+'.jpg'
+  }
+  $('nav').append(button)
+}
+$('input').oninput=e=>$('figure').style.setProperty('--split',e.target.value+'%')
+$('button').click()
+</script></body></html>
+
+

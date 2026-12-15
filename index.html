@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>СЕДЬМОЙ • Кромка-6</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M6 9H58L28 60H14L38 20H6Z' fill='%23c7402b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+</head><body>
+<canvas id="scene"></canvas>
+<section id="title">
+  <div id="plate"></div><canvas id="blizzard"></canvas><div class="shade"></div>
+  <div class="top type"><svg viewBox="0 0 62 62" fill="none" stroke="currentColor"><circle cx="31" cy="31" r="26" stroke-width="1.6"/><path d="M31 0V13M31 49V62M0 31H13M49 31H62 M7 39L22 22L29 32L38 17L55 39M18 37L24 30 M29 40L39 26L45 36" stroke-width="2.1"/><circle cx="32" cy="15" r="2" fill="currentColor"/></svg><div>ПОЛЯРНАЯ СТАНЦИЯ<br><strong>КРОМКА–6</strong></div></div>
+  <div id="main">
+    <h1 aria-label="Седьмой"><canvas id="logo" width="1720" height="456"></canvas></h1>
+    <div class="date type">19 НОЯБРЯ 1996<span></span>АРКТИКА</div>
+    <nav id="menu"></nav>
+  </div>
+  <div class="bottom type"><span><kbd>↑</kbd> <kbd>↓</kbd> ВЫБОР　　 <kbd>Enter</kbd> ПРИНЯТЬ</span><button id="sound" aria-label="Звук"></button></div>
+</section>
+<div id="hud" hidden>
+  <div id="mission"><small id="phase" class="type"></small><div id="task"></div></div>
+  <div id="markers"></div><div id="hint"></div><div id="notice"></div>
+  <div id="watch"></div><div id="quick"></div>
+  <div id="restraint" hidden><div id="progressLabel"></div><div class="rail"><div id="strength"></div></div></div>
+</div>
+<section id="layer" hidden></section>
+<div id="telemetry" hidden></div>
+<div id="saved" class="type" hidden>СОХРАНЕНО</div>
+<div id="loading" hidden><div class="type" id="loadtext">ПРИЁМ СМЕНЫ</div><div class="progress"></div></div>
+<script type="module" src="src/main.js"></script>
+</body></html>
