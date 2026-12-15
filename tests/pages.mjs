@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {createServer} from 'node:http'
 import assert from 'node:assert/strict'
 const html=await readFile('build/pages/index.html')
+const live=process.argv.includes('--live')
 const hits=[]
 const server=createServer((req,res)=>{
   hits.push(req.url)
@@ -11,7 +12,8 @@ const server=createServer((req,res)=>{
     res.end(html)
   }else{res.writeHead(404);res.end()}
 })
-await new Promise(r=>server.listen(0,'127.0.0.1',r))
+if(!live)await new Promise(r=>server.listen(0,'127.0.0.1',r))
+const site=live?'https://basteroid.github.io/the-seventh/':'http://127.0.0.1:'+server.address().port+'/the-seventh/'
 const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader']})
 try{
   const page=await browser.newPage({viewport:{width:1440,height:900}})
@@ -22,9 +24,23 @@ try{
   page.on('request',req=>{
     if(!/^https?:/.test(req.url()))return
     const host=new URL(req.url()).hostname
-    if(host!=='127.0.0.1')extra.add(host)
+    if(host!==new URL(site).hostname)extra.add(host)
   })
-  await page.goto('http://127.0.0.1:'+server.address().port+'/the-seventh/?playtest')
+  const response=await page.goto(site+(live?'':'?playtest'))
+  assert.equal(response.status(),200)
+  console.log(site,response.status(),await page.title())
+  if(live){
+    const normalize=buf=>buf.toString('utf8').replaceAll('\r\n','\n')
+    // Verify origin content independently from the browser, which can add scripts.
+    const origin=await page.request.get(site)
+    assert.equal(origin.status(),200)
+    assert(normalize(await origin.body())===normalize(html),'Published HTML differs from the release build')
+    const browserCopy=normalize(await response.body())
+    if(browserCopy!==normalize(html)){
+      assert(browserCopy.includes('kaspersky-labs.com')&&!html.includes('kaspersky-labs.com'),'Unexpected browser response modification')
+      console.log('Origin matches source. Browser response contains additional security software.')
+    }
+  }
   await page.getByText('О смене',{exact:true}).click()
   assert.match(await page.locator('#layer').innerText(),/вертолёт/)
   await page.keyboard.press('Escape')
@@ -46,6 +62,6 @@ try{
     else errors.push(host)
   }
   assert.deepEqual(errors,[])
-  assert.deepEqual(hits,['/the-seventh/?playtest','/the-seventh/?playtest'])
+  if(!live)assert.deepEqual(hits,['/the-seventh/?playtest','/the-seventh/?playtest'])
   console.log('Served from /the-seventh/ OK. Two HTML loads. No external game assets. Menu, annotation, movement, burner, save, reload, public debug flag disabled OK')
-}finally{await browser.close();server.close()}
+}finally{await browser.close();if(!live)server.close()}

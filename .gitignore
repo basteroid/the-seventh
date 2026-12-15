@@ -4,6 +4,7 @@ art/*.log
 art/*.jpg
 !art/station.jpg
 build/*.zip
+!build/THE-SEVENTH-3-offline.zip
 *.log
 .env
 .env.*

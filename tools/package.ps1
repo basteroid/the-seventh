@@ -45,5 +45,15 @@ try {
         finally { $stream.Dispose() }
         if ($a -ne (Get-FileHash -LiteralPath 'build/pages/index.html' -Algorithm SHA256).Hash) { throw 'Invalid site archive' }
     } finally { $check.Dispose() }
-    Get-Item -LiteralPath $target,$site,build/THE-SEVENTH.html | Select-Object Name,Length
+    $standalone = Join-Path $root 'build/THE-SEVENTH-3-offline.zip'
+    Compress-Archive -LiteralPath 'build/THE-SEVENTH.html' -DestinationPath $standalone -Force
+    $check = [IO.Compression.ZipFile]::OpenRead($standalone)
+    try {
+        if ($check.Entries.Count -ne 1 -or $check.Entries[0].FullName -ne 'THE-SEVENTH.html') { throw 'Unexpected offline content' }
+        $stream = $check.Entries[0].Open()
+        try { $a = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }
+        finally { $stream.Dispose() }
+        if ($a -ne (Get-FileHash -LiteralPath 'build/THE-SEVENTH.html' -Algorithm SHA256).Hash) { throw 'Invalid standalone game archive' }
+    } finally { $check.Dispose() }
+    Get-Item -LiteralPath $target,$site,$standalone,build/THE-SEVENTH.html | Select-Object Name,Length
 } finally { Pop-Location }
